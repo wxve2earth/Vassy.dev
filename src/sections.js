@@ -207,7 +207,48 @@ function showSection(index) {
     }, scrollCooldown);
 }
 
+// ---- Trackpad-friendly page switching ---- \\
+const WHEEL_WINDOW = 120;
+const WHEEL_THRESHOLD = 40;
+const WHEEL_QUIET = 100;
+
 let lastWheel = 0;
+let wheelEvents = [];
+let wheelLocked = false;
+let lastWheelDelta = 0;
+
+function readSwipe(event, gap, now, canTrigger) {
+    let delta = event.deltaY;
+
+    if (event.deltaMode === 1) delta *= 40;
+    else if (event.deltaMode === 2) delta *= window.innerHeight;
+
+    if (gap > WHEEL_QUIET) {
+        wheelEvents = [];
+        wheelLocked = false;
+    }
+
+    if (wheelLocked && Math.abs(delta) > Math.abs(lastWheelDelta) * 1.5 + 12) {
+        wheelEvents = [];
+        wheelLocked = false;
+    }
+
+    lastWheelDelta = delta;
+
+    wheelEvents.push({ time: now, delta });
+    wheelEvents = wheelEvents.filter(item => now - item.time <= WHEEL_WINDOW);
+
+    if (wheelLocked || !canTrigger) return 0;
+
+    const total = wheelEvents.reduce((sum, item) => sum + item.delta, 0);
+
+    if (Math.abs(total) < WHEEL_THRESHOLD) return 0;
+
+    wheelLocked = true;
+    wheelEvents = [];
+
+    return Math.sign(total);
+}
 
 window.addEventListener("wheel", event => {
     if (!document.body.classList.contains("entered") || themeChanging || isEditing(event)) return;
@@ -215,7 +256,8 @@ window.addEventListener("wheel", event => {
     event.preventDefault();
 
     const now = performance.now();
-    const newGesture = now - lastWheel > 150;
+    const gap = now - lastWheel;
+    const newGesture = gap > 150;
     lastWheel = now;
 
     if (event.deltaY === 0) return;
@@ -239,9 +281,9 @@ window.addEventListener("wheel", event => {
         return;
     }
 
-    if (isScrolling || !newGesture || Math.abs(event.deltaY) < 10) return;
+    const direction = readSwipe(event, gap, now, !isScrolling);
 
-    showSection(currentSection + (goingDown ? 1 : -1));
+    if (direction) showSection(currentSection + direction);
 }, { passive: false });
 
 navLinks.forEach((link, index) => {
